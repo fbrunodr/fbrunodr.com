@@ -4,6 +4,7 @@
 // nothing here names a person. What is code is the rule: the ages at which a consultation is due, how the next
 // return follows from the last consultation, and when a child counts as late.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -25,14 +26,18 @@ const SESSION_SECONDS: i64 = 30 * 24 * 60 * 60;
 // The unit works on Brasília time, which has had no daylight saving since 2019: "today" is the date at UTC-3.
 const UTC_OFFSET_SECONDS: i64 = -3 * 60 * 60;
 
-// The ages, in months, at which a routine consultation is due, by the Sociedade Brasileira de Pediatria's routine:
-// first or second week of life, monthly up to 6 months, every three months up to 2 years. 0 stands for the
-// first one, due by the end of the second week. The checklists in the page are keyed by the same numbers.
-const MARCOS: [i64; 13] = [0, 1, 2, 3, 4, 5, 6, 9, 12, 15, 18, 21, 24];
-const PRIMEIRA_CONSULTA_DIAS: i64 = 14;
+// How often a child is seen: the first consultation in the first week of life, then one a month while the child
+// is under 6 months old, then one every three months. Each return is counted from the consultation before it,
+// not from fixed ages.
+const PRIMEIRA_CONSULTA_DIAS: i64 = 7;
+const MENSAL_ATE_MESES: i64 = 6;
 
-// A child is followed here until 2 years and 0 months: once 25 months are complete it leaves the list.
-const LIMITE_MESES: i64 = 25;
+// A child is followed here until it completes 2 years: on that day it leaves the list.
+const LIMITE_MESES: i64 = 24;
+
+// The age brackets the checklists are written for, each named by the age in months it starts at: one a month up
+// to 6 months, one every three months after. The checklists in the page are keyed by the same numbers.
+const FAIXAS: [i64; 12] = [0, 1, 2, 3, 4, 5, 6, 9, 12, 15, 18, 21];
 
 // Gestational age is counted in days here: weeks and days as written on the birth record, 40 weeks being term.
 const TERMO_DIAS: i64 = 40 * 7;
@@ -49,6 +54,13 @@ const CREATE_SQL: &str = "
         ultima_consulta TEXT,
         registro TEXT,
         peso_nascimento INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS checklist_marcas (
+        crianca_id INTEGER NOT NULL,
+        faixa INTEGER NOT NULL,
+        item TEXT NOT NULL,
+        marcado_em TEXT NOT NULL,
+        PRIMARY KEY (crianca_id, faixa, item)
     );
     CREATE TABLE IF NOT EXISTS sessoes (
         token TEXT PRIMARY KEY,
@@ -154,7 +166,7 @@ struct Idade {
 // One consultation to make room for in the schedule.
 #[derive(Serialize, Debug, PartialEq)]
 struct Previsto {
-    marco: i64,
+    faixa: i64,
     data: String,
     em_atraso: bool,
 }
@@ -165,9 +177,10 @@ struct Calculo {
     prematuro: bool,
     // None for a child born at term, and for a premature one that has not yet reached 40 weeks.
     idade_corrigida: Option<Idade>,
-    // The age bracket the child is in: the last consultation age already reached (a key of MARCOS).
+    // The age bracket the child is in today (one of FAIXAS).
     faixa: i64,
-    // The consultation the child is waited for next, and its date. None once the 24-month one is done.
+    // The date the child is waited for next, and the bracket of the consultation it will then have (today's
+    // bracket when that date has passed). None when the next return would fall after the child completes 2 years.
     proxima_consulta: Option<i64>,
     proximo_retorno: Option<String>,
     atrasada: bool,
@@ -176,26 +189,21 @@ struct Calculo {
     agenda: Vec<Previsto>,
 }
 
-fn vencimento(nascimento: i64, marco: i64) -> i64 {
-    if marco == 0 { nascimento + PRIMEIRA_CONSULTA_DIAS } else { add_months(nascimento, marco) }
+fn faixa_em(nascimento: i64, dia: i64) -> i64 {
+    let meses = months_and_days(nascimento, dia.max(nascimento)).0;
+    FAIXAS.iter().rev().copied().find(|&f| f <= meses).unwrap_or(0)
 }
 
-// The scheduled consultation that follows one made on the given day: the one after the scheduled date the day
-// fell closest to (the earlier one on a tie). None once that is the last.
-fn seguinte(nascimento: i64, dia: i64) -> Option<usize> {
-    let mut mais_perto = 0;
-    for (i, &m) in MARCOS.iter().enumerate() {
-        let d = (vencimento(nascimento, m) - dia).abs();
-        if d < (vencimento(nascimento, MARCOS[mais_perto]) - dia).abs() {
-            mais_perto = i;
-        }
-    }
-    if mais_perto + 1 < MARCOS.len() { Some(mais_perto + 1) } else { None }
+// The return that follows a consultation made on the given day: a month later when the child was under 6 months
+// old at it, three months later otherwise. None when that falls on or after the day the child completes 2 years.
+fn retorno_apos(nascimento: i64, dia: i64) -> Option<i64> {
+    let meses = months_and_days(nascimento, dia.max(nascimento)).0;
+    let retorno = add_months(dia, if meses < MENSAL_ATE_MESES { 1 } else { 3 });
+    if retorno < add_months(nascimento, LIMITE_MESES) { Some(retorno) } else { None }
 }
 
-// The next return follows from the last consultation: that consultation counts as the scheduled one whose date
-// it fell closest to (the earlier one on a tie), and the child is then waited for at the following one. A child
-// with no consultation on record is waited for at the first. Late means the date of the next return has passed.
+// The next return is counted from the last consultation; a child with no consultation on record is waited for
+// in its first week of life. Late means the date of the next return has passed.
 fn calcular(nascimento: i64, ig_em_dias: Option<i64>, ultima_consulta: Option<i64>, hoje: i64) -> Calculo {
     let (meses, dias) = months_and_days(nascimento, hoje);
 
@@ -213,29 +221,25 @@ fn calcular(nascimento: i64, ig_em_dias: Option<i64>, ultima_consulta: Option<i6
         _ => None,
     };
 
-    let faixa = MARCOS.iter().rev().copied().find(|&m| vencimento(nascimento, m) <= hoje).unwrap_or(0);
-
-    let proximo_indice = match ultima_consulta {
-        None => Some(0),
-        Some(ultima) => seguinte(nascimento, ultima),
+    let faixa = faixa_em(nascimento, hoje);
+    let retorno = match ultima_consulta {
+        None => Some(nascimento + PRIMEIRA_CONSULTA_DIAS),
+        Some(ultima) => retorno_apos(nascimento, ultima),
     };
-    let proxima_consulta = proximo_indice.map(|i| MARCOS[i]);
-    let retorno = proxima_consulta.map(|m| vencimento(nascimento, m));
     let dias_atraso = retorno.map_or(0, |r| (hoje - r).max(0));
 
-    // A late child needs one consultation now, whatever it missed, at the age it has; from then on the
-    // schedule goes on as if that consultation were made today. A child on time just follows the schedule.
+    // A late child needs one consultation now, whatever it missed; from then on the schedule goes on as if
+    // that consultation were made today. A child on time just follows from its next return.
     let mut agenda = Vec::new();
-    let a_partir_de = if dias_atraso > 0 {
-        agenda.push(Previsto { marco: faixa, data: format_date(hoje), em_atraso: true });
-        seguinte(nascimento, hoje)
+    let mut seguinte = if dias_atraso > 0 {
+        agenda.push(Previsto { faixa, data: format_date(hoje), em_atraso: true });
+        retorno_apos(nascimento, hoje)
     } else {
-        proximo_indice
+        retorno
     };
-    if let Some(i) = a_partir_de {
-        for &m in &MARCOS[i..] {
-            agenda.push(Previsto { marco: m, data: format_date(vencimento(nascimento, m)), em_atraso: false });
-        }
+    while let Some(dia) = seguinte {
+        agenda.push(Previsto { faixa: faixa_em(nascimento, dia), data: format_date(dia), em_atraso: false });
+        seguinte = retorno_apos(nascimento, dia);
     }
 
     Calculo {
@@ -243,7 +247,7 @@ fn calcular(nascimento: i64, ig_em_dias: Option<i64>, ultima_consulta: Option<i6
         prematuro,
         idade_corrigida,
         faixa,
-        proxima_consulta,
+        proxima_consulta: retorno.map(|r| faixa_em(nascimento, r.max(hoje))),
         proximo_retorno: retorno.map(format_date),
         atrasada: dias_atraso > 0,
         dias_atraso,
@@ -354,6 +358,27 @@ struct ConsultaInput {
     data: String,
 }
 
+// One ticked line of a checklist: which bracket's checklist, which line (its id in the page), and the day.
+#[derive(Serialize)]
+struct Marca {
+    faixa: i64,
+    item: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct MarcaInput {
+    id: i64,
+    faixa: i64,
+    item: String,
+    marcado: bool,
+}
+
+// A checklist line is named in the page by a short id of lowercase letters, digits and underscores.
+fn item_valido(item: &str) -> bool {
+    !item.is_empty() && item.len() <= 40 && item.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 #[derive(Deserialize)]
 struct LoginForm {
     password: String,
@@ -388,6 +413,7 @@ struct CriancaView {
     #[serde(flatten)]
     calculo: Calculo,
     suplementacao: Suplementacao,
+    checklist: Vec<Marca>,
 }
 
 #[derive(Serialize)]
@@ -433,7 +459,7 @@ fn validar(input: &CriancaInput, hoje: i64) -> std::result::Result<Crianca, Stri
         return Err("Data de nascimento: não pode ser no futuro".to_string());
     }
     if months_and_days(nascimento, hoje).0 >= LIMITE_MESES {
-        return Err("Data de nascimento: o acompanhamento é só de crianças até dois anos".to_string());
+        return Err("Data de nascimento: o acompanhamento vai até a criança completar dois anos".to_string());
     }
 
     // The days only mean something beside the weeks; with the weeks given, no days is 0 days.
@@ -487,6 +513,17 @@ fn open_db() -> rusqlite::Result<Connection> {
 // Rows whose dates cannot be read are left out rather than failing the whole list; nothing the page writes is such a row.
 fn list_criancas(hoje: i64) -> rusqlite::Result<Vec<CriancaView>> {
     let conn = open_db()?;
+
+    let mut marcas: HashMap<i64, Vec<Marca>> = HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT crianca_id, faixa, item, marcado_em FROM checklist_marcas ORDER BY faixa, item")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, Marca { faixa: r.get(1)?, item: r.get(2)?, data: r.get(3)? })))?;
+        for row in rows {
+            let (crianca_id, marca) = row?;
+            marcas.entry(crianca_id).or_default().push(marca);
+        }
+    }
+
     let mut stmt = conn.prepare("SELECT id, nome, nascimento, ig_semanas, ig_dias, acs, ultima_consulta, registro, peso_nascimento FROM criancas ORDER BY nome ASC")?;
     let rows = stmt.query_map([], |r| {
         Ok((
@@ -525,6 +562,7 @@ fn list_criancas(hoje: i64) -> rusqlite::Result<Vec<CriancaView>> {
             peso_nascimento,
             calculo: calcular(nascimento, ig_em_dias(ig_semanas, ig_dias), ultima, hoje),
             suplementacao: suplementacao(nascimento, ig_em_dias(ig_semanas, ig_dias), peso_nascimento, hoje),
+            checklist: marcas.remove(&id).unwrap_or_default(),
         });
     }
     Ok(criancas)
@@ -564,7 +602,21 @@ fn registro_em_uso(registro: &Option<String>, exceto: Option<i64>) -> rusqlite::
 
 fn delete_crianca(id: i64) -> rusqlite::Result<usize> {
     let conn = open_db()?;
+    conn.execute("DELETE FROM checklist_marcas WHERE crianca_id = ?1", params![id])?;
     conn.execute("DELETE FROM criancas WHERE id = ?1", params![id])
+}
+
+// Ticking a line keeps the day it was first ticked; unticking forgets it.
+fn marcar(m: &MarcaInput, hoje: i64) -> rusqlite::Result<usize> {
+    let conn = open_db()?;
+    if m.marcado {
+        conn.execute(
+            "INSERT OR IGNORE INTO checklist_marcas (crianca_id, faixa, item, marcado_em) VALUES (?1, ?2, ?3, ?4)",
+            params![m.id, m.faixa, m.item, format_date(hoje)],
+        )
+    } else {
+        conn.execute("DELETE FROM checklist_marcas WHERE crianca_id = ?1 AND faixa = ?2 AND item = ?3", params![m.id, m.faixa, m.item])
+    }
 }
 
 fn nascimento_de(id: i64) -> rusqlite::Result<Option<i64>> {
@@ -779,6 +831,23 @@ async fn consulta(req: HttpRequest, input: web::Json<ConsultaInput>) -> impl Res
     }
 }
 
+#[post("/puericultura/api/criancas/checklist")]
+async fn checklist(req: HttpRequest, input: web::Json<MarcaInput>) -> impl Responder {
+    if !is_authed(&req) { return nao_autorizado(); }
+    if !FAIXAS.contains(&input.faixa) || !item_valido(&input.item) {
+        return invalido("Checklist: item desconhecido".to_string());
+    }
+    match nascimento_de(input.id) {
+        Ok(Some(_)) => (),
+        Ok(None) => return HttpResponse::NotFound().body("criança não encontrada"),
+        Err(e) => return erro_interno(e),
+    }
+    match marcar(&input, today()) {
+        Ok(_) => HttpResponse::Ok().body("ok"),
+        Err(e) => erro_interno(e),
+    }
+}
+
 #[get("/puericultura")]
 pub async fn render(req: HttpRequest) -> Result<HttpResponse> {
     let body = if is_authed(&req) { app_page() } else { login_page(req.query_string() == "erro=1") };
@@ -833,7 +902,7 @@ fn app_page() -> String {
                     <div class="pk-header">
                         <div>
                             <h1 class="pk-title">Puericultura</h1>
-                            <p class="pk-sub">Consultas de crian&ccedil;as at&eacute; dois anos</p>
+                            <p class="pk-sub">Consultas de crian&ccedil;as at&eacute; completar dois anos</p>
                         </div>
                         <form method="POST" action="/puericultura/logout"><button type="submit" class="btn link">Sair</button></form>
                     </div>
@@ -868,7 +937,7 @@ fn app_page() -> String {
                     </div>
 
                     <div id="sec-prematuros" role="tabpanel" aria-labelledby="aba-prematuros" hidden>
-                        <p class="nota">Crian&ccedil;as nascidas com menos de 37 semanas. A idade corrigida desconta o tempo que faltou para completar 40 semanas e vale para avaliar crescimento e desenvolvimento; as vacinas seguem a idade cronol&oacute;gica.</p>
+                        <p class="nota">Crian&ccedil;as nascidas com menos de 37 semanas. A idade corrigida desconta o tempo que faltou para completar 40 semanas. Pela SBP, usa-se a idade corrigida nos dois primeiros anos de vida: at&eacute; 12 meses para peso e comprimento, e at&eacute; 24 meses para per&iacute;metro cef&aacute;lico e desenvolvimento. As vacinas seguem a idade cronol&oacute;gica.</p>
                         <ul id="prematuros" class="lista"></ul>
                     </div>
                 </div>
@@ -981,44 +1050,42 @@ mod tests {
     fn with_no_consultation_the_first_week_is_what_is_due() {
         let nasc = d("2026-11-01");
         let c = calcular(nasc, None, None, d("2026-11-05"));
-        assert_eq!((c.proxima_consulta, c.proximo_retorno.as_deref(), c.atrasada), (Some(0), Some("2026-11-15"), false));
+        assert_eq!((c.proxima_consulta, c.proximo_retorno.as_deref(), c.atrasada), (Some(0), Some("2026-11-08"), false));
         // On the day itself the child is still on time; the day after, late.
-        assert!(!calcular(nasc, None, None, d("2026-11-15")).atrasada);
+        assert!(!calcular(nasc, None, None, d("2026-11-08")).atrasada);
         let c = calcular(nasc, None, None, d("2026-11-22"));
-        assert_eq!((c.atrasada, c.dias_atraso), (true, 7));
+        assert_eq!((c.atrasada, c.dias_atraso), (true, 14));
     }
 
     #[test]
-    fn the_next_return_follows_the_consultation_it_was_closest_to() {
+    fn the_next_return_is_counted_from_the_last_consultation() {
         let nasc = d("2026-01-10");
-        let proxima = |ultima: &str| {
-            let c = calcular(nasc, None, Some(d(ultima)), d("2026-01-10"));
-            (c.proxima_consulta, c.proximo_retorno)
-        };
-        // Seen in the first week: that was the first consultation, and the next is at one month.
-        assert_eq!(proxima("2026-01-16"), (Some(1), Some("2026-02-10".to_string())));
-        assert_eq!(proxima("2026-02-10"), (Some(2), Some("2026-03-10".to_string())));
-        // Monthly up to six months, then every three.
-        assert_eq!(proxima("2026-06-10"), (Some(6), Some("2026-07-10".to_string())));
-        assert_eq!(proxima("2026-07-10"), (Some(9), Some("2026-10-10".to_string())));
-        // Seen closer to four months than to three: the next is at five.
-        assert_eq!(proxima("2026-04-28"), (Some(5), Some("2026-06-10".to_string())));
-        // Exactly between three and four months counts as the earlier one.
-        assert_eq!(proxima("2026-04-25"), (Some(4), Some("2026-05-10".to_string())));
-        assert_eq!(proxima("2027-07-10"), (Some(21), Some("2027-10-10".to_string())));
-        // After the 24-month consultation nothing more is due here.
-        assert_eq!(proxima("2028-01-10"), (None, None));
+        let retorno = |ultima: &str| calcular(nasc, None, Some(d(ultima)), d(ultima)).proximo_retorno;
+        let em = |s: &str| Some(s.to_string());
+        // Under 6 months old at the consultation: a month later, whatever the day it was made on.
+        assert_eq!(retorno("2026-01-15"), em("2026-02-15"));
+        assert_eq!(retorno("2026-04-25"), em("2026-05-25"));
+        assert_eq!(retorno("2026-07-09"), em("2026-08-09"));
+        // From 6 months on: three months later.
+        assert_eq!(retorno("2026-07-10"), em("2026-10-10"));
+        // Seen at 10 months, the child comes back at 13, not at 12.
+        assert_eq!(retorno("2026-11-10"), em("2027-02-10"));
+        // The last return is the one that still falls before the child completes 2 years.
+        assert_eq!(retorno("2027-10-09"), em("2028-01-09"));
+        assert_eq!(retorno("2027-10-10"), None);
+        assert_eq!(retorno("2027-12-01"), None);
     }
 
     #[test]
-    fn the_next_return_is_never_before_the_last_consultation() {
+    fn the_next_return_is_after_the_last_consultation_and_before_two_years() {
         let nasc = d("2025-03-31");
-        for ultima in nasc..add_months(nasc, 26) {
+        let alta = add_months(nasc, 24);
+        for ultima in nasc..alta {
             let c = calcular(nasc, None, Some(ultima), ultima);
             if let Some(retorno) = c.proximo_retorno {
-                assert!(d(&retorno) > ultima, "seen on {} and waited for on {}", format_date(ultima), retorno);
-                assert!(!c.atrasada);
+                assert!(d(&retorno) > ultima && d(&retorno) < alta, "seen on {} and waited for on {}", format_date(ultima), retorno);
             }
+            assert!(!c.atrasada);
         }
     }
 
@@ -1026,42 +1093,46 @@ mod tests {
     fn late_is_when_the_return_date_has_passed() {
         let nasc = d("2026-01-10");
         let ultima = Some(d("2026-03-10"));
-        assert!(!calcular(nasc, None, ultima, d("2026-04-10")).atrasada);
+        // Waited for at 3 months; the consultation it will have is the one of the age it comes at.
+        let c = calcular(nasc, None, ultima, d("2026-04-10"));
+        assert_eq!((c.atrasada, c.proxima_consulta), (false, Some(3)));
         let c = calcular(nasc, None, ultima, d("2026-04-20"));
         assert_eq!((c.atrasada, c.dias_atraso, c.proxima_consulta), (true, 10, Some(3)));
-        // With the 24-month consultation done the child is never late.
-        assert!(!calcular(nasc, None, Some(d("2028-01-10")), d("2028-02-05")).atrasada);
+        let c = calcular(nasc, None, ultima, d("2026-08-20"));
+        assert_eq!((c.atrasada, c.proxima_consulta), (true, Some(6)));
+        // With no return left before 2 years the child is never late.
+        let c = calcular(nasc, None, Some(d("2027-10-10")), d("2028-01-05"));
+        assert_eq!((c.atrasada, c.proxima_consulta, c.proximo_retorno), (false, None, None));
     }
 
     #[test]
     fn the_schedule_is_every_consultation_still_ahead() {
         let nasc = d("2026-01-10");
         let agenda = |ultima: Option<&str>, hoje: &str| -> Vec<(i64, String, bool)> {
-            calcular(nasc, None, ultima.map(d), d(hoje)).agenda.into_iter().map(|p| (p.marco, p.data, p.em_atraso)).collect()
+            calcular(nasc, None, ultima.map(d), d(hoje)).agenda.into_iter().map(|p| (p.faixa, p.data, p.em_atraso)).collect()
         };
-        let s = |m: i64, data: &str, atraso: bool| (m, data.to_string(), atraso);
+        let s = |f: i64, data: &str, atraso: bool| (f, data.to_string(), atraso);
 
-        let resto = vec![s(15, "2027-04-10", false), s(18, "2027-07-10", false), s(21, "2027-10-10", false), s(24, "2028-01-10", false)];
-        let com = |antes: Vec<(i64, String, bool)>| [antes, resto.clone()].concat();
-
-        // On time after the 9-month consultation: one every three months is ahead, up to 24.
-        assert_eq!(agenda(Some("2026-10-10"), "2026-11-22"), com(vec![s(12, "2027-01-10", false)]));
-        // Never seen and ten months old: one consultation now, at the age it has, and not the eight it missed.
-        assert_eq!(agenda(None, "2026-11-22"), com(vec![s(9, "2026-11-22", true), s(12, "2027-01-10", false)]));
-        // Late with the 12-month date three days away: seen now, that is the 12-month consultation, not two.
-        assert_eq!(agenda(Some("2026-07-10"), "2027-01-07"), com(vec![s(9, "2027-01-07", true)]));
-        // A newborn: all thirteen consultations, six of them monthly.
+        // On time after a consultation at 9 months: one every three months, up to the last before 2 years.
+        assert_eq!(agenda(Some("2026-10-10"), "2026-11-22"),
+            vec![s(12, "2027-01-10", false), s(15, "2027-04-10", false), s(18, "2027-07-10", false), s(21, "2027-10-10", false)]);
+        // Never seen and ten months old: one consultation now, and from it one every three months.
+        assert_eq!(agenda(None, "2026-11-22"),
+            vec![s(9, "2026-11-22", true), s(12, "2027-02-22", false), s(15, "2027-05-22", false), s(18, "2027-08-22", false), s(21, "2027-11-22", false)]);
+        // A newborn: the first week, then monthly while under 6 months, then every three months.
         let todas = agenda(None, "2026-01-10");
-        assert_eq!(todas.len(), 13);
-        assert_eq!(todas[0], s(0, "2026-01-24", false));
-        assert_eq!(todas[6], s(6, "2026-07-10", false));
-        // Late for the last one: only the consultation now.
-        assert_eq!(agenda(Some("2027-10-10"), "2028-01-20"), vec![s(24, "2028-01-20", true)]);
-        assert_eq!(agenda(Some("2028-01-10"), "2028-01-20"), vec![]);
+        assert_eq!(todas.iter().map(|p| p.0).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5, 6, 9, 12, 15, 18, 21]);
+        assert_eq!(todas[0], s(0, "2026-01-17", false));
+        assert_eq!(todas[6], s(6, "2026-07-17", false));
+        assert_eq!(todas[7], s(9, "2026-10-17", false));
+        assert_eq!(todas[11], s(21, "2027-10-17", false));
+        // Late near the end: only the consultation now. And with no return left, nothing.
+        assert_eq!(agenda(Some("2027-07-10"), "2027-12-20"), vec![s(21, "2027-12-20", true)]);
+        assert_eq!(agenda(Some("2027-10-10"), "2027-12-20"), vec![]);
     }
 
     #[test]
-    fn the_bracket_is_the_last_consultation_age_reached() {
+    fn the_bracket_goes_by_the_age_in_months() {
         let nasc = d("2026-01-10");
         let faixa = |hoje: &str| calcular(nasc, None, None, d(hoje)).faixa;
         assert_eq!(faixa("2026-01-10"), 0);
@@ -1070,8 +1141,20 @@ mod tests {
         assert_eq!(faixa("2026-06-30"), 5);
         assert_eq!(faixa("2026-07-10"), 6);
         assert_eq!(faixa("2026-10-09"), 6);
+        assert_eq!(faixa("2026-10-10"), 9);
         assert_eq!(faixa("2027-07-09"), 15);
-        assert_eq!(faixa("2028-01-20"), 24);
+        assert_eq!(faixa("2028-01-09"), 21);
+    }
+
+    #[test]
+    fn a_checklist_line_is_named_by_a_plain_id() {
+        for ok in ["triagem", "vac_2m", "geral_curvas", "a"] {
+            assert!(item_valido(ok), "{:?} must pass", ok);
+        }
+        let longo = "a".repeat(41);
+        for bad in ["", "Triagem", "vac-2m", "vac 2m", "ação", "a;b", "../x", longo.as_str()] {
+            assert!(!item_valido(bad), "{:?} must not pass", bad);
+        }
     }
 
     #[test]
@@ -1244,12 +1327,12 @@ mod tests {
     }
 
     #[test]
-    fn only_children_up_to_two_years_are_followed() {
+    fn a_child_is_followed_until_it_completes_two_years() {
         let hoje = d("2026-11-22");
-        // Two years and thirty days: still "2 anos e 0 meses".
-        assert!(validar(&input("Fulano", "2024-10-23", None, "A", None), hoje).is_ok());
-        // Two years and one month.
-        assert!(validar(&input("Fulano", "2024-10-22", None, "A", None), hoje).is_err());
+        // One day short of 2 years.
+        assert!(validar(&input("Fulano", "2024-11-23", None, "A", None), hoje).is_ok());
+        // 2 years today.
+        assert!(validar(&input("Fulano", "2024-11-22", None, "A", None), hoje).is_err());
     }
 
     #[test]

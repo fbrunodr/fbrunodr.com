@@ -65,6 +65,7 @@ async fn main() -> std::io::Result<()> {
             .service(puericultura::update)
             .service(puericultura::delete)
             .service(puericultura::consulta)
+            .service(puericultura::checklist)
     })
     .bind(("127.0.0.1", 8080))?
     .run()
