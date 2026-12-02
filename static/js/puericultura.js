@@ -1,155 +1,198 @@
 // Puericultura: the list with its traffic light, the registration form and the consultation checklists.
 // Ages, the next return and who is late all come computed from the server; this file only shows them.
 
-// The guide text of each consultation, keyed by the age in months at which it is due (0 = first week), the same
-// keys the server answers with: the SBP routine of one consultation in the 1st or 2nd week, monthly up to 6 months
-// and every three months up to 2 years. It is a static reminder, based on the Caderneta da Criança and the Caderno
-// de Atenção Básica nº 33 (Ministério da Saúde) and on SBP recommendations. Edit the text here.
+// The guide text of each consultation, keyed by the age in months its bracket starts at, the same keys the
+// server answers with: one bracket a month up to 6 months, one every three months after. Each line has an id,
+// which is what is saved when the line is ticked: reword a line freely, but keep its id.
+//
+// Sources: Calendário Nacional de Vacinação 2026 (Ministério da Saúde/PNI); Caderneta da Criança; Nota Técnica
+// Conjunta nº 134/2025 (vitamina A); SBP, Manual de Seguimento do Recém-nascido de Alto Risco, 2ª ed., 2024, and
+// Recomendações para o tratamento e prevenção da deficiência de ferro e anemia ferropriva em lactentes, 2026.
+// The lines on vitamin D, iron and vitamin A are not here: they are written for each child (itensSuplementacao).
 const CHECKLISTS = {
   0: {
-    titulo: "1ª ou 2ª semana",
+    titulo: "Primeira consulta (1ª semana)",
     itens: [
-      "Checar os testes de triagem neonatal: pezinho (coleta entre o 3º e o 5º dia), orelhinha, olhinho (reflexo vermelho), coraçãozinho e linguinha — feitos? resultados? encaminhar alterações",
-      "Conferir vacinas ao nascer: BCG e hepatite B",
-      "Avaliar a mamada (pega e posição) e apoiar o aleitamento materno exclusivo",
-      "Peso: perda de até 10% do peso de nascimento é esperada; recuperação até cerca do 10º–14º dia",
-      "Avaliar icterícia, coto umbilical, hidratação e eliminações",
-      "Orientar sono seguro (barriga para cima) e sinais de perigo que exigem atendimento imediato",
-      "Avaliar a saúde da mãe no puerpério e a rede de apoio da família",
+      ["triagem", "Checar os testes de triagem neonatal: pezinho (coleta entre o 3º e o 5º dia), orelhinha, olhinho (reflexo vermelho), coraçãozinho e linguinha — feitos? resultados? encaminhar alterações"],
+      ["vac_nascer", "Conferir as vacinas ao nascer: BCG e hepatite B"],
+      ["vsr", "Vírus sincicial respiratório: a mãe recebeu a vacina na gestação (a partir de 28 semanas)? Prematuro ou com comorbidade: verificar a indicação de nirsevimabe pelo protocolo vigente"],
+      ["mamada", "Avaliar a mamada (pega e posição) e apoiar o aleitamento materno exclusivo"],
+      ["peso", "Peso: perda de até 10% do peso de nascimento é esperada; recuperação até cerca do 10º–14º dia"],
+      ["exame", "Exame físico completo: icterícia, coto umbilical, hidratação, ausculta cardíaca, quadris (Ortolani/Barlow), genitália"],
+      ["sono", "Orientar sono seguro (barriga para cima) e os sinais de perigo que exigem atendimento imediato"],
+      ["mae", "Avaliar a saúde da mãe no puerpério e a rede de apoio da família"],
     ],
   },
   1: {
     titulo: "1 mês",
     itens: [
-      "Triagem neonatal: conferir resultados que ficaram pendentes na primeira consulta e encaminhar alterações",
-      "Conferir BCG e hepatite B; orientar as vacinas dos 2 meses",
-      "Aleitamento materno exclusivo: dificuldades, ganho de peso (esperado cerca de 20–30 g/dia)",
-      "Exame físico completo: reflexo vermelho, ausculta cardíaca, quadris (Ortolani/Barlow), testículos nos meninos",
-      "Marcos: fixa o olhar no rosto, reage ao som, eleva a cabeça por instantes de bruços",
+      ["triagem", "Triagem neonatal: conferir resultados que ficaram pendentes na primeira consulta e encaminhar alterações"],
+      ["vacinas", "Conferir BCG e hepatite B; orientar as vacinas dos 2 meses"],
+      ["aleitamento", "Aleitamento materno exclusivo: dificuldades, ganho de peso (esperado cerca de 20–30 g/dia)"],
+      ["exame", "Exame físico completo: reflexo vermelho, ausculta cardíaca, quadris (Ortolani/Barlow), testículos nos meninos"],
+      ["marcos", "Marcos: fixa o olhar no rosto, reage ao som, eleva a cabeça por instantes de bruços"],
+      ["sono", "Orientar sono seguro, cólicas e choro"],
     ],
   },
   2: {
     titulo: "2 meses",
     itens: [
-      "Conferir as vacinas dos 2 meses: pentavalente, VIP, pneumocócica 10 e rotavírus",
-      "Orientar a meningocócica C aos 3 e aos 5 meses",
-      "Aleitamento materno exclusivo; orientar a mãe sobre ordenha e volta ao trabalho",
-      "Marcos: sorriso social, emite sons, acompanha objetos com o olhar, sustenta a cabeça por mais tempo de bruços",
-      "Orientar sobre cólicas e choro, sono seguro e prevenção de acidentes (quedas, transporte no bebê conforto)",
+      ["vacinas", "Conferir as vacinas dos 2 meses (1ª dose): pentavalente, VIP, rotavírus e pneumocócica 20-valente"],
+      ["vac_proximas", "Orientar a meningocócica C aos 3 meses"],
+      ["aleitamento", "Aleitamento materno exclusivo; orientar a mãe sobre ordenha e volta ao trabalho"],
+      ["marcos", "Marcos: sorriso social, emite sons, acompanha objetos com o olhar, sustenta a cabeça por mais tempo de bruços"],
+      ["acidentes", "Orientar sono seguro e prevenção de acidentes (quedas, transporte no bebê conforto)"],
     ],
   },
   3: {
     titulo: "3 meses",
     itens: [
-      "Conferir a 1ª dose da meningocócica C (3 meses) e as vacinas dos 2 meses",
-      "Aleitamento materno exclusivo; planejar a volta da mãe ao trabalho (ordenha e armazenamento do leite)",
-      "Marcos: sustenta a cabeça, sorri e vocaliza em resposta, abre as mãos, acompanha objetos em 180°",
-      "Orientar sono seguro e prevenção de quedas",
+      ["vacinas", "Conferir a 1ª dose da meningocócica C (3 meses) e as vacinas dos 2 meses"],
+      ["aleitamento", "Aleitamento materno exclusivo; planejar a volta da mãe ao trabalho (ordenha e armazenamento do leite)"],
+      ["marcos", "Marcos: sustenta a cabeça, sorri e vocaliza em resposta, abre as mãos, acompanha objetos em 180°"],
+      ["acidentes", "Orientar sono seguro e prevenção de quedas"],
     ],
   },
   4: {
     titulo: "4 meses",
     itens: [
-      "Conferir as vacinas dos 4 meses (2ª dose de pentavalente, VIP, pneumocócica 10 e rotavírus) e a meningocócica C dos 3 meses",
-      "Manter aleitamento materno exclusivo: não introduzir água, chás ou outros alimentos antes dos 6 meses",
-      "Marcos: sustenta a cabeça, leva as mãos à linha média, agarra objetos, ri alto, vira-se em direção ao som",
-      "Orientar prevenção de acidentes: quedas do trocador e da cama, objetos pequenos",
+      ["vacinas", "Conferir as vacinas dos 4 meses (2ª dose): pentavalente, VIP, rotavírus e pneumocócica (10-valente, enquanto durar a transição para a 20-valente)"],
+      ["vac_proximas", "Orientar a 2ª dose da meningocócica C aos 5 meses"],
+      ["aleitamento", "Manter aleitamento materno exclusivo: não introduzir água, chás ou outros alimentos antes dos 6 meses"],
+      ["marcos", "Marcos: sustenta a cabeça, leva as mãos à linha média, agarra objetos, ri alto, vira-se em direção ao som"],
+      ["acidentes", "Orientar prevenção de acidentes: quedas do trocador e da cama, objetos pequenos"],
     ],
   },
   5: {
     titulo: "5 meses",
     itens: [
-      "Conferir a 2ª dose da meningocócica C (5 meses) e as vacinas dos 4 meses",
-      "Manter aleitamento materno exclusivo; preparar a família para a introdução alimentar aos 6 meses",
-      "Marcos: rola, apoia-se nos antebraços de bruços, leva objetos à boca, ri alto, reconhece os cuidadores",
-      "Orientar prevenção de acidentes: objetos pequenos, quedas, não usar andador",
+      ["vacinas", "Conferir a 2ª dose da meningocócica C (5 meses) e as vacinas dos 4 meses"],
+      ["aleitamento", "Manter aleitamento materno exclusivo; preparar a família para a introdução alimentar aos 6 meses"],
+      ["marcos", "Marcos: rola, apoia-se nos antebraços de bruços, leva objetos à boca, ri alto, reconhece os cuidadores"],
+      ["vac_proximas", "Orientar as vacinas dos 6 meses: pentavalente, VIP, influenza e covid-19"],
+      ["acidentes", "Orientar prevenção de acidentes: objetos pequenos, quedas, não usar andador"],
     ],
   },
   6: {
-    titulo: "6 meses",
+    titulo: "6 a 8 meses",
     itens: [
-      "Orientar a introdução da alimentação complementar, mantendo o leite materno; sem açúcar e sem ultraprocessados até os 2 anos",
-      "Conferir as vacinas dos 6 meses (3ª dose de pentavalente e VIP), meningocócica C dos 5 meses, influenza e covid-19",
-      "Vitamina A: megadose de 100.000 UI entre 6 e 11 meses, onde o programa se aplica",
-      "Marcos: senta com apoio, rola, transfere objetos de uma mão para a outra, balbucia",
-      "Saúde bucal: higiene a partir do primeiro dente, creme dental com flúor em quantidade mínima",
+      ["vacinas", "Conferir as vacinas dos 6 meses: 3ª dose de pentavalente e de VIP, 1ª dose de influenza e 1ª dose de covid-19"],
+      ["vac_7m", "Aos 7 meses: 2ª dose de covid-19 e 2ª dose de influenza (duas doses só no primeiro ano em que a criança é vacinada contra influenza)"],
+      ["alimentacao", "Orientar a introdução da alimentação complementar, mantendo o leite materno; sem açúcar e sem ultraprocessados até os 2 anos (no prematuro, começar aos 6 meses de idade corrigida)"],
+      ["marcos", "Marcos: senta com apoio, rola, transfere objetos de uma mão para a outra, balbucia"],
+      ["bucal", "Saúde bucal: higiene a partir do primeiro dente, creme dental com flúor em quantidade mínima"],
+      ["acidentes", "Orientar prevenção de acidentes: engasgo, quedas, queimaduras"],
     ],
   },
   9: {
-    titulo: "9 meses",
+    titulo: "9 a 11 meses",
     itens: [
-      "Conferir a vacina de febre amarela (9 meses) e o esquema de covid-19",
-      "Alimentação: evoluir a consistência (amassado → pedaços), oferecer carnes e leguminosas, comer junto com a família",
-      "Marcos: senta sem apoio, arrasta-se ou engatinha, duplica sílabas (\"mama\", \"papa\"), estranha desconhecidos, pega em pinça",
-      "Orientar prevenção de acidentes: engasgo, queimaduras, intoxicações, tomadas e escadas",
-      "Orientar: nenhuma exposição a telas antes dos 2 anos",
+      ["vacinas", "Conferir as vacinas dos 9 meses: febre amarela e 3ª dose de covid-19"],
+      ["vac_atraso", "Conferir se ficaram em dia a 2ª dose de covid-19 e as duas doses de influenza"],
+      ["alimentacao", "Alimentação: evoluir a consistência (amassado → pedaços), oferecer carnes e leguminosas, comer junto com a família"],
+      ["marcos", "Marcos: senta sem apoio, arrasta-se ou engatinha, duplica sílabas (\"mama\", \"papa\"), estranha desconhecidos, pega em pinça"],
+      ["acidentes", "Orientar prevenção de acidentes: engasgo, queimaduras, intoxicações, tomadas e escadas"],
+      ["telas", "Orientar: nenhuma exposição a telas antes dos 2 anos"],
     ],
   },
   12: {
-    titulo: "12 meses",
+    titulo: "12 a 14 meses",
     itens: [
-      "Conferir as vacinas dos 12 meses: tríplice viral, reforço da pneumocócica 10 e reforço meningocócico",
-      "Orientar as vacinas dos 15 meses: DTP, VIP, hepatite A e tetraviral",
-      "Alimentação da família, com variedade; manter o leite materno; sem açúcar e sem ultraprocessados",
-      "Considerar hemograma e ferritina para rastrear anemia",
-      "Vitamina A: megadose de 200.000 UI a cada 6 meses a partir dos 12 meses, onde o programa se aplica",
-      "Marcos: fica em pé e anda com apoio, fala ao menos uma palavra com sentido, aponta, dá tchau, imita gestos",
+      ["vacinas", "Conferir as vacinas dos 12 meses: 1ª dose da tríplice viral, reforço da pneumocócica 20-valente e reforço com a meningocócica ACWY"],
+      ["vac_proximas", "Orientar as vacinas dos 15 meses: DTP, VIP, hepatite A e tetraviral"],
+      ["alimentacao", "Alimentação da família, com variedade; manter o leite materno; sem açúcar e sem ultraprocessados"],
+      ["anemia", "Anemia: hemograma e ferritina não são rotina na criança saudável, com bom crescimento e boa alimentação; pedir conforme a avaliação clínica e os fatores de risco"],
+      ["marcos", "Marcos: fica em pé e anda com apoio, fala ao menos uma palavra com sentido, aponta, dá tchau, imita gestos"],
+      ["acidentes", "Orientar prevenção de acidentes: quedas, queimaduras, afogamento, intoxicações"],
     ],
   },
   15: {
-    titulo: "15 meses",
+    titulo: "15 a 17 meses",
     itens: [
-      "Conferir as vacinas dos 15 meses: DTP, VIP, hepatite A e tetraviral",
-      "Marcos: anda sozinho ou com pouco apoio, fala 2 a 3 palavras, aponta o que quer, entende ordens simples, empilha 2 cubos",
-      "Alimentação da família, come sozinho com as mãos e começa a usar colher; copo no lugar da mamadeira",
-      "Saúde bucal: escovação pelos pais, evitar mamadeira noturna",
-      "Orientar prevenção de acidentes: quedas, queimaduras, afogamento, produtos de limpeza e medicamentos",
+      ["vacinas", "Conferir as vacinas dos 15 meses: 1º reforço da DTP, reforço da VIP, hepatite A e tetraviral"],
+      ["marcos", "Marcos: anda sozinho ou com pouco apoio, fala 2 a 3 palavras, aponta o que quer, entende ordens simples, empilha 2 cubos"],
+      ["alimentacao", "Alimentação da família, come sozinho com as mãos e começa a usar colher; copo no lugar da mamadeira"],
+      ["bucal", "Saúde bucal: escovação pelos pais, evitar mamadeira noturna"],
+      ["acidentes", "Orientar prevenção de acidentes: quedas, queimaduras, afogamento, produtos de limpeza e medicamentos"],
     ],
   },
   18: {
-    titulo: "18 meses",
+    titulo: "18 a 20 meses",
     itens: [
-      "Aplicar o M-CHAT-R/F (rastreio de transtorno do espectro autista, dos 16 aos 30 meses)",
-      "Conferir as vacinas dos 15 meses: DTP, VIP, hepatite A e tetraviral",
-      "Marcos: anda sozinho, fala pelo menos 3 a 6 palavras, aponta para mostrar o que quer, brinca de faz de conta, rabisca",
-      "Alimentação variada, sem ultraprocessados",
-      "Orientar: sem telas antes dos 2 anos; ler e brincar junto todos os dias",
-      "Saúde bucal: escovação pelos pais, evitar mamadeira noturna",
-      "Orientar prevenção de acidentes: afogamento, quedas, produtos de limpeza e medicamentos fora do alcance",
+      ["mchat", "Aplicar o M-CHAT-R/F (rastreio de transtorno do espectro autista, dos 16 aos 30 meses; no prematuro, pela idade corrigida)"],
+      ["vacinas", "Conferir se as vacinas dos 15 meses foram feitas: DTP, VIP, hepatite A e tetraviral"],
+      ["marcos", "Marcos: anda sozinho, fala pelo menos 3 a 6 palavras, aponta para mostrar o que quer, brinca de faz de conta, rabisca"],
+      ["alimentacao", "Alimentação variada, sem ultraprocessados"],
+      ["telas", "Orientar: sem telas antes dos 2 anos; ler e brincar junto todos os dias"],
+      ["bucal", "Saúde bucal: escovação pelos pais, evitar mamadeira noturna"],
+      ["acidentes", "Orientar prevenção de acidentes: afogamento, quedas, produtos de limpeza e medicamentos fora do alcance"],
     ],
   },
   21: {
-    titulo: "21 meses",
+    titulo: "21 a 23 meses",
     itens: [
-      "Marcos: vocabulário em expansão (cerca de 20 palavras ou mais), começa a juntar duas palavras, sobe degraus com apoio, imita tarefas da casa",
-      "Conferir o resultado do M-CHAT-R/F; aplicar se ainda não foi aplicado",
-      "Conferir a caderneta de vacinação e as campanhas",
-      "Alimentação variada, sem ultraprocessados; sono e rotina",
-      "Orientar: sem telas antes dos 2 anos; birras e limites; sinais de prontidão para o desfralde",
-    ],
-  },
-  24: {
-    titulo: "24 meses",
-    itens: [
-      "Marcos: junta duas palavras, corre, chuta bola, sobe degraus, aponta figuras e partes do corpo, tira peças de roupa",
-      "Aplicar o M-CHAT-R/F se ainda não foi aplicado",
-      "Conferir a caderneta de vacinação completa até os 15 meses e as campanhas",
-      "Avaliar o IMC para a idade nas curvas; alimentação e sono",
-      "Orientar: telas no máximo 1 hora por dia, sempre com um adulto; desfralde só com sinais de prontidão",
-      "Programar o seguimento anual a partir dos 2 anos",
+      ["marcos", "Marcos: vocabulário em expansão (cerca de 20 palavras ou mais), junta duas palavras, corre, chuta bola, sobe degraus com apoio, aponta figuras e partes do corpo"],
+      ["mchat", "Conferir o resultado do M-CHAT-R/F; aplicar se ainda não foi aplicado"],
+      ["vacinas", "Conferir a caderneta de vacinação completa até os 15 meses, a influenza anual e as campanhas"],
+      ["crescimento", "Avaliar o IMC para a idade nas curvas; alimentação variada, sem ultraprocessados; sono e rotina"],
+      ["telas", "Orientar: a partir dos 2 anos, telas no máximo 1 hora por dia, sempre com um adulto; birras e limites; desfralde só com sinais de prontidão"],
+      ["alta", "Preparar a saída do acompanhamento ao completar 2 anos: orientar o seguimento anual e as vacinas dos 4 anos"],
     ],
   },
 };
 
 const EM_TODA_CONSULTA = [
-  "Pesar, medir comprimento e perímetro cefálico; marcar nas curvas da Caderneta da Criança",
-  "Avaliar o desenvolvimento pelos marcos da Caderneta (no prematuro, pela idade corrigida)",
-  "Conferir a caderneta de vacinação pelo calendário vigente do PNI",
-  "Prescrever ou conferir a suplementação de vitamina D e ferro (quadro desta criança, acima)",
-  "Registrar a consulta e agendar o retorno",
+  ["geral_medidas", "Pesar, medir comprimento e perímetro cefálico; marcar nas curvas da Caderneta da Criança"],
+  ["geral_desenvolvimento", "Avaliar o desenvolvimento pelos marcos da Caderneta (no prematuro, pela idade corrigida)"],
+  ["geral_vacinas", "Conferir a caderneta de vacinação pelo calendário vigente do PNI"],
+  ["geral_retorno", "Registrar a consulta e agendar o retorno"],
 ];
 
-const MARCOS = Object.keys(CHECKLISTS).map(Number).sort((a, b) => a - b);
+const FAIXAS = Object.keys(CHECKLISTS).map(Number).sort((a, b) => a - b);
+
+// The supplementation lines of a bracket's checklist, written for this child: the doses it has to take at that
+// age, by the unit's protocol (vitamin D for all; iron by how the child was born) and the Ministry's vitamin A
+// programme.
+function itensSuplementacao(c, faixa) {
+  const itens = [];
+  itens.push(["sup_vitd", faixa < 12
+    ? "Vitamina D: 400 UI, 1 vez ao dia, todos os dias" + (faixa === 9 ? " (ao completar 1 ano passa a 600 UI)" : "")
+    : "Vitamina D: 600 UI, 1 vez ao dia, todos os dias, até os 2 anos"]);
+
+  const grupo = c.suplementacao && c.suplementacao.ferro ? c.suplementacao.ferro.grupo : null;
+  const formula = " Se usa fórmula infantil, descontar o ferro da fórmula.";
+  let ferro;
+  if (grupo === "termo") {
+    const dose = "10 a 12,5 mg/dia de ferro elementar (dose fixa, não depende do peso), todos os dias por 3 meses";
+    if (faixa < 6) {
+      ferro = "Ferro: ainda não prescrever — a termo e com peso adequado, o 1º ciclo começa aos 6 meses."
+        + (faixa >= 3 ? " Se recebe leite de vaca integral, iniciar aos 4 meses, junto com a introdução alimentar." : "");
+    } else if (faixa === 6) ferro = `Ferro — prescrever o 1º ciclo (6 aos 9 meses): ${dose}.` + formula;
+    else if (faixa === 9) ferro = "Ferro — pausa dos 9 aos 12 meses: suspender ao fim do 1º ciclo e retomar aos 12 meses.";
+    else if (faixa === 12) ferro = `Ferro — prescrever o 2º ciclo (12 aos 15 meses): ${dose}.` + formula;
+    else ferro = "Ferro: profilaxia encerrada ao fim do 2º ciclo (15 meses) — suspender.";
+  } else if (grupo === "risco") {
+    const p = c.peso_nascimento;
+    const dose1 = p == null
+      ? "2 mg/kg/dia (peso ao nascer de 1.500 a 2.500 g), 3 mg/kg/dia (1.000 a 1.500 g) ou 4 mg/kg/dia (menos de 1.000 g) — informe o peso ao nascer no cadastro"
+      : `${p < 1000 ? 4 : p < 1500 ? 3 : 2} mg/kg/dia de ferro elementar (pelo peso ao nascer, ${fmtPeso(p)})`;
+    if (faixa === 0) ferro = `Ferro — prematuro e/ou baixo peso: iniciar aos 30 dias de vida, ${dose1}, todos os dias, sem pausa.` + formula;
+    else if (faixa < 12) ferro = `Ferro — prematuro e/ou baixo peso: ${dose1}, todos os dias, sem pausa; recalcular a dose pelo peso de hoje.`
+      + (faixa === 9 ? " Aos 12 meses passa a 1 mg/kg/dia." : "") + formula;
+    else ferro = "Ferro — prematuro e/ou baixo peso: 1 mg/kg/dia de ferro elementar, pelo peso de hoje, todos os dias, sem pausa, até os 24 meses." + formula;
+  } else {
+    ferro = "Ferro: informe a idade gestacional e o peso ao nascer no cadastro para ver a dose desta criança. A termo e com 2.500 g ou mais: 10 a 12,5 mg/dia em dois ciclos (6–9 e 12–15 meses). Prematuro ou com menos de 2.500 g: a partir dos 30 dias, 2 a 4 mg/kg/dia no 1º ano e 1 mg/kg/dia no 2º.";
+  }
+  itens.push(["sup_ferro", ferro]);
+
+  if (faixa >= 6) {
+    itens.push(["sup_vita", (faixa < 12
+      ? "Vitamina A (megadose): 100.000 UI, dose única entre 6 e 11 meses"
+      : "Vitamina A (megadose): 200.000 UI, uma dose a cada 6 meses a partir dos 12 meses")
+      + " — no Sudeste e no Sul, só para crianças inscritas no CadÚnico, nos municípios que aderiram ao programa (para todas no Norte, Nordeste, Centro-Oeste, Vale do Ribeira, Jequitinhonha, Mucuri e Norte de Minas). Nunca somar ou dividir cápsulas. Registrar na Caderneta."]);
+  }
+  return itens;
+}
 
 let criancas = [];
 let hoje = "";
@@ -269,18 +312,24 @@ function fmtCorrigida(c) {
   return c.idade_corrigida ? fmtIdade(c.idade_corrigida) : "ainda não chegou às 40 semanas";
 }
 
+// "consulta de 6 a 8 meses", "primeira consulta (1ª semana)"
+function nomeConsulta(faixa) {
+  const titulo = CHECKLISTS[faixa].titulo;
+  return faixa === 0 ? titulo.charAt(0).toLowerCase() + titulo.slice(1) : "consulta de " + titulo;
+}
+
+// A child with no consultation on record is late since its first week: the count of days says nothing useful.
 function situacao(c) {
   if (c.atrasada) {
-    return c.ultima_consulta
-      ? `Atrasada há ${plural(c.dias_atraso, "dia", "dias")}`
-      : `Atrasada há ${plural(c.dias_atraso, "dia", "dias")} · sem consulta registrada`;
+    return c.ultima_consulta ? `Atrasada há ${plural(c.dias_atraso, "dia", "dias")}` : "Atrasada · sem consulta registrada";
   }
-  return c.proximo_retorno ? "No prazo" : "Acompanhamento concluído";
+  return c.proximo_retorno ? "No prazo" : "No prazo · última consulta antes dos 2 anos feita";
 }
 
 function retorno(c) {
-  if (!c.proximo_retorno) return "Consulta dos 24 meses feita";
-  return `${fmtDate(c.proximo_retorno)} (consulta de ${CHECKLISTS[c.proxima_consulta].titulo})`;
+  if (!c.proximo_retorno) return "Sem novo retorno: completa 2 anos antes e sai do acompanhamento";
+  if (!c.ultima_consulta && c.atrasada) return `O quanto antes (${nomeConsulta(c.proxima_consulta)})`;
+  return `${fmtDate(c.proximo_retorno)} (${nomeConsulta(c.proxima_consulta)})`;
 }
 
 function showMsg(text, ok) {
@@ -461,8 +510,8 @@ function renderAgenda() {
               el("button", { type: "button", class: "mes-crianca", onclick: () => abrirFicha(c.id) },
                 el("span", { class: "nome" }, c.nome),
                 el("span", { class: "detalhe" }, p.em_atraso
-                  ? `Em atraso: agendar agora · consulta de ${CHECKLISTS[p.marco].titulo} · ACS ${c.acs}`
-                  : `${fmtDate(p.data)} · consulta de ${CHECKLISTS[p.marco].titulo} · ACS ${c.acs}`)))))
+                  ? `Em atraso: agendar agora · ${nomeConsulta(p.faixa)} · ACS ${c.acs}`
+                  : `${fmtDate(p.data)} · ${nomeConsulta(p.faixa)} · ACS ${c.acs}`)))))
         : el("p", { class: "detalhe mes-nada" }, "Nenhuma consulta prevista neste mês."),
     );
   }));
@@ -529,11 +578,41 @@ function fecharModais() {
 
 // ----------------------------- Child sheet and checklist -----------------------------
 
-function renderChecklist(alvo, marco) {
+// The day a line of a bracket's checklist was ticked for this child, or undefined.
+function marcadoEm(c, faixa, item) {
+  const m = (c.checklist || []).find((x) => x.faixa === faixa && x.item === item);
+  return m && m.data;
+}
+
+// Ticking a line saves it at once, for this child and this bracket; a failure puts the box back as it was.
+async function marcar(c, faixa, item, caixa, quando, msg) {
+  const marcado = caixa.checked;
+  caixa.disabled = true;
+  try {
+    await api("/puericultura/api/criancas/checklist", "POST", { id: c.id, faixa, item, marcado });
+    c.checklist = (c.checklist || []).filter((x) => !(x.faixa === faixa && x.item === item));
+    if (marcado) c.checklist.push({ faixa, item, data: hoje });
+    quando.textContent = marcado ? "feito em " + fmtDate(hoje) : "";
+    msg.textContent = "";
+  } catch (e) {
+    caixa.checked = !marcado;
+    msg.textContent = "Não foi possível salvar a marcação: " + e.message;
+  }
+  caixa.disabled = false;
+}
+
+function renderChecklist(alvo, c, faixa, msg) {
   const lista = (itens) => el("ul", { class: "checklist" },
-    itens.map((texto) => el("li", {}, el("label", {}, el("input", { type: "checkbox" }), el("span", {}, texto)))));
+    itens.map(([item, texto]) => {
+      const data = marcadoEm(c, faixa, item);
+      const quando = el("small", { class: "feito" }, data ? "feito em " + fmtDate(data) : "");
+      const caixa = el("input", { type: "checkbox", checked: !!data, onchange: () => marcar(c, faixa, item, caixa, quando, msg) });
+      return el("li", {}, el("label", {}, caixa, el("span", {}, el("span", { class: "texto" }, texto), quando)));
+    }));
   alvo.replaceChildren(
-    lista(CHECKLISTS[marco].itens),
+    lista(CHECKLISTS[faixa].itens),
+    el("h4", {}, "Suplementação"),
+    lista(itensSuplementacao(c, faixa)),
     el("h4", {}, "Em toda consulta"),
     lista(EM_TODA_CONSULTA),
   );
@@ -558,12 +637,15 @@ function abrirFicha(id) {
     dado("Última consulta", c.ultima_consulta ? fmtDate(c.ultima_consulta) : "sem registro"),
   );
 
-  const corpoChecklist = el("div", {});
-  const seletor = el("select", { id: "ficha-faixa", "aria-label": "Faixa etária do checklist", onchange: (e) => renderChecklist(corpoChecklist, Number(e.target.value)) },
-    MARCOS.map((m) => el("option", { value: m, selected: m === c.faixa }, CHECKLISTS[m].titulo + (m === c.faixa ? " (faixa atual)" : ""))));
-  renderChecklist(corpoChecklist, c.faixa);
-
   const fichaMsg = el("div", { class: "msg err", role: "alert" });
+  const checklistMsg = el("div", { class: "msg err", role: "alert" });
+  const corpoChecklist = el("div", {});
+  const feitos = (f) => (c.checklist || []).filter((x) => x.faixa === f).length;
+  const seletor = el("select", { id: "ficha-faixa", "aria-label": "Faixa etária do checklist", onchange: (e) => renderChecklist(corpoChecklist, c, Number(e.target.value), checklistMsg) },
+    FAIXAS.map((f) => el("option", { value: f, selected: f === c.faixa },
+      CHECKLISTS[f].titulo + (f === c.faixa ? " (faixa atual)" : "") + (feitos(f) ? " · " + plural(feitos(f), "marcado", "marcados") : ""))));
+  renderChecklist(corpoChecklist, c, c.faixa, checklistMsg);
+
   const dataConsulta = el("input", { type: "date", id: "ficha-data", value: hoje, max: hoje, min: c.nascimento, "aria-label": "Data da consulta" });
   const registrar = el("button", { type: "button", class: "btn primary", onclick: async () => {
     registrar.disabled = true;
@@ -587,9 +669,10 @@ function abrirFicha(id) {
         el("p", { class: "agora" }, notas[0]),
         notas.slice(1).map((n) => el("p", { class: "nota" }, n))))),
     el("div", { class: "checklist-head" }, el("h3", {}, "Checklist da consulta"), seletor),
-    c.prematuro && el("p", { class: "nota" }, "Prematuro: avalie crescimento e desenvolvimento pela idade corrigida; vacinas seguem a idade cronológica."),
+    c.prematuro && el("p", { class: "nota" }, "Prematuro: use a idade corrigida para peso e comprimento até os 12 meses, e para perímetro cefálico e desenvolvimento até os 24 meses; as vacinas seguem a idade cronológica."),
     corpoChecklist,
-    el("p", { class: "nota" }, "Texto guia: não substitui a avaliação clínica. As marcações não são salvas."),
+    checklistMsg,
+    el("p", { class: "nota" }, "Texto guia: não substitui a avaliação clínica. Cada marcação é salva na hora, com a data, no checklist desta faixa etária."),
     el("div", { class: "registrar" }, el("label", { for: "ficha-data" }, "Consulta feita em"), dataConsulta, registrar),
     fichaMsg,
     el("div", { class: "modal-actions" },
