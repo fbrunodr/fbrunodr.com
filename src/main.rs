@@ -54,8 +54,6 @@ async fn main() -> std::io::Result<()> {
             .service(lucasodon::despesa_delete)
             .service(comunicacao_efetiva::render)
             .service(humancraft::render)
-            .service(humancraft::render_slash)
-            .service(humancraft::serve)
             .service(puericultura::render)
             .service(puericultura::login)
             .service(puericultura::logout)
