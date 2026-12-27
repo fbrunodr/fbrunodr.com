@@ -12,10 +12,10 @@ struct Release { version: &'static str, downloads: &'static [Download] }
 // The newest first.
 const RELEASES: &[Release] = &[
     Release {
-        version: "1.0",
+        version: "1.1",
         downloads: &[
-            Download { system: "Windows", link: Some("https://drive.google.com/file/d/1rGkF3laL7suS-LnpaECbjqSxTyyNvmMQ/view") },
-            Download { system: "Mac (Apple silicon)", link: Some("https://drive.google.com/file/d/19Mou-liH_MBtTzbV7O_m5n5zo7i6Lvlc/view") },
+            Download { system: "Windows", link: Some("https://drive.google.com/file/d/1LpfdDWieIzuacTuBepoYkRlpKP-V96dK/view") },
+            Download { system: "Mac (Apple silicon)", link: Some("https://drive.google.com/file/d/1vwQkYZtUf-8K0E-_ys2IVSjGPhBcyfkW/view") },
         ],
     },
 ];
